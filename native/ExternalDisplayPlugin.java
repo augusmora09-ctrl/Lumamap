@@ -1,3 +1,4 @@
+
 package com.lumamap.app;
 
 import android.app.Presentation;
@@ -11,6 +12,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -19,6 +21,7 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONObject;
+import org.json.JSONArray;
 
 @CapacitorPlugin(name = "ExternalDisplay")
 public class ExternalDisplayPlugin extends Plugin
@@ -38,9 +41,12 @@ public class ExternalDisplayPlugin extends Plugin
         manager = (DisplayManager)
             getContext().getSystemService(Context.DISPLAY_SERVICE);
 
-        manager.registerDisplayListener(this, handler);
+        if (manager != null) {
+            manager.registerDisplayListener(this, handler);
+        }
     }
 
+    // Busca una pantalla externa compatible.
     private Display findDisplay() {
         if (manager == null) return null;
 
@@ -48,34 +54,116 @@ public class ExternalDisplayPlugin extends Plugin
             DisplayManager.DISPLAY_CATEGORY_PRESENTATION
         );
 
-        return displays.length > 0 ? displays[0] : null;
+        for (Display display : displays) {
+            if (display.isValid()) return display;
+        }
+
+        // Si no aparece como PRESENTATION, busca otras pantallas.
+        Display[] allDisplays = manager.getDisplays();
+
+        for (Display display : allDisplays) {
+            if (display.isValid() &&
+                display.getDisplayId() != Display.DEFAULT_DISPLAY) {
+                return display;
+            }
+        }
+
+        return null;
+    }
+
+    // Devuelve información de todas las pantallas detectadas.
+    @PluginMethod
+    public void listDisplays(PluginCall call) {
+
+        JSONArray array = new JSONArray();
+
+        if (manager != null) {
+            for (Display display : manager.getDisplays()) {
+
+                JSONObject item = new JSONObject();
+
+                try {
+                    item.put("id", display.getDisplayId());
+                    item.put("name", display.getName());
+                    item.put("flags", display.getFlags());
+                    item.put("state", display.getState());
+                    item.put("valid", display.isValid());
+                    item.put(
+                        "presentation",
+                        (display.getFlags() &
+                        Display.FLAG_PRESENTATION) != 0
+                    );
+
+                    array.put(item);
+
+                } catch (Exception e) {
+                    // Continúa con la siguiente pantalla.
+                }
+            }
+        }
+
+        JSObject result = new JSObject();
+        result.put("displays", array);
+
+        call.resolve(result);
     }
 
     @PluginMethod
     public void start(PluginCall call) {
 
+        Display[] allDisplays = manager != null
+            ? manager.getDisplays()
+            : new Display[0];
+
         Display display = findDisplay();
 
+        JSObject result = new JSObject();
+        JSONArray array = new JSONArray();
+
+        for (Display d : allDisplays) {
+            JSONObject item = new JSONObject();
+
+            try {
+                item.put("id", d.getDisplayId());
+                item.put("name", d.getName());
+                item.put("flags", d.getFlags());
+                item.put("state", d.getState());
+                item.put("valid", d.isValid());
+                item.put(
+                    "presentation",
+                    (d.getFlags() & Display.FLAG_PRESENTATION) != 0
+                );
+                array.put(item);
+            } catch (Exception e) {
+                // Ignora entradas no disponibles.
+            }
+        }
+
+        result.put("displays", array);
+
         if (display == null) {
-            JSObject result = new JSObject();
             result.put("connected", false);
+
+            Toast.makeText(
+                getContext(),
+                "No se detectaron pantallas externas",
+                Toast.LENGTH_LONG
+            ).show();
+
             call.resolve(result);
             return;
         }
 
-        showPresentation(display);
+        boolean opened = showPresentation(display);
 
-        JSObject result = new JSObject();
-        result.put(
-            "connected",
-            presentation != null && presentation.isShowing()
-        );
+        result.put("connected", opened);
         result.put("displayName", display.getName());
+        result.put("displayId", display.getDisplayId());
 
         call.resolve(result);
     }
 
-    private void showPresentation(Display display) {
+    private boolean showPresentation(Display display) {
 
         if (presentation != null) {
             presentation.dismiss();
@@ -91,11 +179,14 @@ public class ExternalDisplayPlugin extends Plugin
             presentation.show();
             presentation.pushScene(latestScene);
 
+            notifyStatus();
+            return presentation.isShowing();
+
         } catch (Exception e) {
             presentation = null;
+            notifyStatus();
+            return false;
         }
-
-        notifyStatus();
     }
 
     @PluginMethod
@@ -126,12 +217,12 @@ public class ExternalDisplayPlugin extends Plugin
         result.put(
             "connected",
             presentation != null &&
-            presentation.isShowing() &&
-            display != null
+            presentation.isShowing()
         );
 
         if (display != null) {
             result.put("displayName", display.getName());
+            result.put("displayId", display.getDisplayId());
         }
 
         call.resolve(result);
@@ -146,12 +237,12 @@ public class ExternalDisplayPlugin extends Plugin
         result.put(
             "connected",
             presentation != null &&
-            presentation.isShowing() &&
-            display != null
+            presentation.isShowing()
         );
 
         if (display != null) {
             result.put("displayName", display.getName());
+            result.put("displayId", display.getDisplayId());
         }
 
         notifyListeners("displayStatus", result);
@@ -159,13 +250,15 @@ public class ExternalDisplayPlugin extends Plugin
 
     @Override
     public void onDisplayAdded(int id) {
-        Display display = findDisplay();
+        handler.post(() -> {
+            Display display = findDisplay();
 
-        if (display != null) {
-            showPresentation(display);
-        }
+            if (display != null) {
+                showPresentation(display);
+            }
 
-        notifyStatus();
+            notifyStatus();
+        });
     }
 
     @Override
@@ -183,14 +276,16 @@ public class ExternalDisplayPlugin extends Plugin
 
     @Override
     public void onDisplayChanged(int id) {
-        Display display = findDisplay();
+        handler.post(() -> {
+            Display display = findDisplay();
 
-        if (display != null &&
-            (presentation == null || !presentation.isShowing())) {
-            showPresentation(display);
-        }
+            if (display != null &&
+                (presentation == null || !presentation.isShowing())) {
+                showPresentation(display);
+            }
 
-        notifyStatus();
+            notifyStatus();
+        });
     }
 
     @Override
@@ -212,6 +307,9 @@ public class ExternalDisplayPlugin extends Plugin
             extends Presentation {
 
         private WebView webView;
+
+        private String latestScene =
+            "{\"meshes\":[],\"blackout\":false}";
 
         MappingPresentation(Context context, Display display) {
             super(context, display);
@@ -259,9 +357,6 @@ public class ExternalDisplayPlugin extends Plugin
             );
         }
 
-        private String latestScene =
-            "{\"meshes\":[],\"blackout\":false}";
-
         void pushScene(String json) {
 
             latestScene = json;
@@ -271,9 +366,7 @@ public class ExternalDisplayPlugin extends Plugin
             String quoted = JSONObject.quote(json);
 
             webView.post(() -> {
-
                 if (webView != null) {
-
                     webView.evaluateJavascript(
                         "window.setProjectionData && " +
                         "window.setProjectionData(JSON.parse(" +
