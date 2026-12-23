@@ -12,21 +12,20 @@ permissions:
 
 jobs:
   build:
+    name: Compilar aplicación Android
     runs-on: ubuntu-latest
 
     steps:
       - name: Descargar repositorio
-        uses: actions/checkout@v5
-        with:
-          persist-credentials: false
+        uses: actions/checkout@v4
 
-- name: Configurar Node
-  uses: actions/setup-node@v4
-  with:
-    node-version: 20
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
 
       - name: Configurar Java
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
@@ -37,21 +36,38 @@ jobs:
       - name: Instalar dependencias
         run: npm install
 
+      - name: Verificar archivos
+        run: |
+          test -f package.json
+          test -f capacitor.config.json
+          test -f www/index.html
+          test -f www/app.js
+          test -f www/projection.html
+          test -f www/projection.js
+          test -f native/MainActivity.java
+          test -f native/ExternalDisplayPlugin.java
+
       - name: Crear proyecto Android
         run: npx cap add android
 
-      - name: Instalar código nativo
+      - name: Copiar código nativo
         run: |
           mkdir -p android/app/src/main/java/com/lumamap/app
           cp native/MainActivity.java android/app/src/main/java/com/lumamap/app/
           cp native/ExternalDisplayPlugin.java android/app/src/main/java/com/lumamap/app/
 
+      - name: Sincronizar Capacitor
+        run: npx cap sync android
+
       - name: Compilar APK
         working-directory: android
-        run: ./gradlew assembleDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
 
       - name: Publicar APK
         uses: actions/upload-artifact@v4
         with:
           name: LumaMap-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
