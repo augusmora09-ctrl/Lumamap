@@ -1,0 +1,483 @@
+const canvas=document.getElementById("editor");
+const ctx=canvas.getContext("2d");
+
+const $=id=>document.getElementById(id);
+
+const Native=window.Capacitor?.Plugins?.ExternalDisplay;
+
+let meshes=[];
+let selected=null;
+let guides=true;
+let dark=false;
+let drag=-1;
+let media=new Map();
+
+function id(){
+ return Math.random().toString(36).slice(2,10);
+}
+
+function addMesh(type){
+ const cols=type==="grid"?5:2;
+ const rows=type==="grid"?5:2;
+
+ const points=[];
+
+ for(let y=0;y<rows;y++){
+  for(let x=0;x<cols;x++){
+   points.push({
+    x:.2+x/(cols-1)*.6,
+    y:.2+y/(rows-1)*.6
+   });
+  }
+ }
+
+ const m={
+  id:id(),
+  name:"Superficie "+(meshes.length+1),
+  cols,rows,type,
+  points,
+  color:"#ffffff",
+  content:"color",
+  src:null,
+  visible:true,
+  opacity:1
+ };
+
+ meshes.push(m);
+ selected=m.id;
+ renderAll();
+ send();
+}
+
+function current(){
+ return meshes.find(m=>m.id===selected);
+}
+
+function mediaFor(m){
+ if(!m.src)return null;
+
+ let el=media.get(m.id);
+
+ if(el&&el._src===m.src)return el;
+
+ if(m.content==="video"){
+  el=document.createElement("video");
+  el.src=m.src;
+  el.loop=true;
+  el.muted=true;
+  el.autoplay=true;
+  el.playsInline=true;
+  el.play().catch(()=>{});
+ }else{
+  el=new Image();
+  el.src=m.src;
+ }
+
+ el._src=m.src;
+ media.set(m.id,el);
+ return el;
+}
+
+function triangle(img,s1,s2,s3,d1,d2,d3,target){
+ const den=s1.x*(s2.y-s3.y)+
+ s2.x*(s3.y-s1.y)+
+ s3.x*(s1.y-s2.y);
+
+ if(Math.abs(den)<.001)return;
+
+ const a=(d1.x*(s2.y-s3.y)+d2.x*(s3.y-s1.y)+d3.x*(s1.y-s2.y))/den;
+ const b=(d1.y*(s2.y-s3.y)+d2.y*(s3.y-s1.y)+d3.y*(s1.y-s2.y))/den;
+ const c=(d1.x*(s3.x-s2.x)+d2.x*(s1.x-s3.x)+d3.x*(s2.x-s1.x))/den;
+ const d=(d1.y*(s3.x-s2.x)+d2.y*(s1.x-s3.x)+d3.y*(s2.x-s1.x))/den;
+ const e=(d1.x*(s2.x*s3.y-s3.x*s2.y)+d2.x*(s3.x*s1.y-s1.x*s3.y)+d3.x*(s1.x*s2.y-s2.x*s1.y))/den;
+ const f=(d1.y*(s2.x*s3.y-s3.x*s2.y)+d2.y*(s3.x*s1.y-s1.x*s3.y)+d3.y*(s1.x*s2.y-s2.x*s1.y))/den;
+
+ target.save();
+ target.beginPath();
+ target.moveTo(d1.x,d1.y);
+ target.lineTo(d2.x,d2.y);
+ target.lineTo(d3.x,d3.y);
+ target.closePath();
+ target.clip();
+ target.transform(a,b,c,d,e,f);
+ target.drawImage(img,0,0);
+ target.restore();
+}
+
+function paint(target,w,h,show=false){
+ target.fillStyle="#000";
+ target.fillRect(0,0,w,h);
+
+ if(dark)return;
+
+ meshes.forEach(m=>{
+  if(!m.visible)return;
+
+  const pts=m.points.map(p=>({
+   x:p.x*w,y:p.y*h
+  }));
+
+  const img=mediaFor(m);
+
+  if(m.content==="color"||!img){
+   const corners=[
+    pts[0],
+    pts[m.cols-1],
+    pts[(m.rows-1)*m.cols+m.cols-1],
+    pts[(m.rows-1)*m.cols]
+   ];
+
+   target.save();
+   target.globalAlpha=m.opacity;
+   target.fillStyle=m.color;
+   target.beginPath();
+   corners.forEach((p,i)=>{
+    if(i===0)target.moveTo(p.x,p.y);
+    else target.lineTo(p.x,p.y);
+   });
+   target.closePath();
+   target.fill();
+   target.restore();
+
+  }else if(
+   img.complete!==false&&
+   (img.readyState===undefined||img.readyState>=2)
+  ){
+   const iw=img.videoWidth||img.naturalWidth;
+   const ih=img.videoHeight||img.naturalHeight;
+
+   if(iw&&ih){
+    const sw=iw/(m.cols-1);
+    const sh=ih/(m.rows-1);
+
+    for(let y=0;y<m.rows-1;y++){
+     for(let x=0;x<m.cols-1;x++){
+      const i=y*m.cols+x;
+
+      const a={x:x*sw,y:y*sh};
+      const b={x:(x+1)*sw,y:y*sh};
+      const c={x:(x+1)*sw,y:(y+1)*sh};
+      const d={x:x*sw,y:(y+1)*sh};
+
+      target.save();
+      target.globalAlpha=m.opacity;
+
+      triangle(img,a,b,c,pts[i],pts[i+1],pts[i+m.cols+1],target);
+      triangle(img,a,c,d,pts[i],pts[i+m.cols+1],pts[i+m.cols],target);
+
+      target.restore();
+     }
+    }
+   }
+  }
+
+  if(show){
+   target.save();
+   target.strokeStyle=m.id===selected?"#a78bfa":"#ffffff88";
+   target.lineWidth=3;
+
+   for(let y=0;y<m.rows;y++){
+    target.beginPath();
+    for(let x=0;x<m.cols;x++){
+     const p=pts[y*m.cols+x];
+     x?target.lineTo(p.x,p.y):target.moveTo(p.x,p.y);
+    }
+    target.stroke();
+   }
+
+   for(let x=0;x<m.cols;x++){
+    target.beginPath();
+    for(let y=0;y<m.rows;y++){
+     const p=pts[y*m.cols+x];
+     y?target.lineTo(p.x,p.y):target.moveTo(p.x,p.y);
+    }
+    target.stroke();
+   }
+
+   if(m.id===selected){
+    pts.forEach(p=>{
+     target.beginPath();
+     target.arc(p.x,p.y,10,0,Math.PI*2);
+     target.fillStyle="white";
+     target.fill();
+    });
+   }
+
+   target.restore();
+  }
+ });
+}
+
+function render(){
+ paint(ctx,canvas.width,canvas.height,guides);
+}
+
+function renderAll(){
+ render();
+ renderList();
+ renderProperties();
+}
+
+function renderList(){
+ const box=$("meshList");
+ box.innerHTML="";
+
+ meshes.forEach(m=>{
+  const div=document.createElement("div");
+  div.className="mesh "+(m.id===selected?"active":"");
+
+  const name=document.createElement("span");
+  name.textContent=m.name;
+
+  const choose=document.createElement("button");
+  choose.textContent="Editar";
+  choose.onclick=()=>{
+   selected=m.id;
+   renderAll();
+  };
+
+  const del=document.createElement("button");
+  del.textContent="×";
+  del.onclick=()=>{
+   meshes=meshes.filter(x=>x.id!==m.id);
+   media.delete(m.id);
+   if(selected===m.id)selected=meshes[0]?.id||null;
+   renderAll();
+   send();
+  };
+
+  div.append(name,choose,del);
+  box.append(div);
+ });
+}
+
+function renderProperties(){
+ const box=$("properties");
+ const m=current();
+
+ box.innerHTML="";
+ if(!m){
+  box.textContent="Selecciona una superficie.";
+  return;
+ }
+
+ const name=document.createElement("input");
+ name.value=m.name;
+ name.onchange=()=>{
+  m.name=name.value;
+  renderList();
+  send();
+ };
+
+ const color=document.createElement("input");
+ color.type="color";
+ color.value=m.color;
+ color.oninput=()=>{
+  m.color=color.value;
+  m.content="color";
+  m.src=null;
+  media.delete(m.id);
+  renderAll();
+  send();
+ };
+
+ const opacity=document.createElement("input");
+ opacity.type="range";
+ opacity.min=0;
+ opacity.max=1;
+ opacity.step=.01;
+ opacity.value=m.opacity;
+ opacity.oninput=()=>{
+  m.opacity=+opacity.value;
+  render();
+  send();
+ };
+
+ const visible=document.createElement("input");
+ visible.type="checkbox";
+ visible.checked=m.visible;
+ visible.onchange=()=>{
+  m.visible=visible.checked;
+  render();
+  send();
+ };
+
+ const type=document.createElement("select");
+ type.innerHTML=`
+  <option value="quad">4 puntos</option>
+  <option value="grid">Malla 5×5</option>
+ `;
+ type.value=m.type;
+ type.onchange=()=>{
+  const old=m;
+  const replacement={
+   ...old,
+   type:type.value,
+   cols:type.value==="grid"?5:2,
+   rows:type.value==="grid"?5:2
+  };
+  replacement.points=[];
+
+  for(let y=0;y<replacement.rows;y++){
+   for(let x=0;x<replacement.cols;x++){
+    replacement.points.push({
+     x:.2+x/(replacement.cols-1)*.6,
+     y:.2+y/(replacement.rows-1)*.6
+    });
+   }
+  }
+
+  meshes=meshes.map(x=>x.id===old.id?replacement:x);
+  renderAll();
+  send();
+ };
+
+ addProperty(box,"Nombre",name);
+ addProperty(box,"Tipo",type);
+ addProperty(box,"Color",color);
+ addProperty(box,"Opacidad",opacity);
+ addProperty(box,"Visible",visible);
+}
+
+function addProperty(box,label,element){
+ const row=document.createElement("div");
+ row.className="prop";
+
+ const text=document.createElement("label");
+ text.textContent=label;
+
+ row.append(text,element);
+ box.append(row);
+}
+
+function addImage(){
+ $("imageFile").click();
+}
+
+function addVideo(){
+ $("videoFile").click();
+}
+
+function loadMedia(file,type){
+ if(!file)return;
+
+ const m=current()||addMesh("quad");
+ const reader=new FileReader();
+
+ reader.onload=()=>{
+  m.content=type;
+  m.src=reader.result;
+  media.delete(m.id);
+  renderAll();
+  send();
+ };
+
+ reader.readAsDataURL(file);
+}
+
+$("imageFile").onchange=e=>loadMedia(e.target.files[0],"image");
+$("videoFile").onchange=e=>loadMedia(e.target.files[0],"video");
+
+function changeColor(){
+ const m=current()||addMesh("quad");
+ m.content="color";
+ m.src=null;
+ renderAll();
+ send();
+}
+
+function toggleGuides(){
+ guides=!guides;
+ render();
+}
+
+function blackout(){
+ dark=!dark;
+ send();
+}
+
+function serialize(){
+ return {
+  blackout:dark,
+  meshes:meshes
+ };
+}
+
+function send(){
+ Native?.update({scene:serialize()}).catch(()=>{});
+}
+
+function position(e){
+ const r=canvas.getBoundingClientRect();
+ return {
+  x:(e.clientX-r.left)/r.width,
+  y:(e.clientY-r.top)/r.height
+ };
+}
+
+canvas.onpointerdown=e=>{
+ const m=current();
+ if(!m)return;
+
+ const p=position(e);
+ let best=.04;
+ drag=-1;
+
+ m.points.forEach((q,i)=>{
+  const d=Math.hypot(q.x-p.x,q.y-p.y);
+  if(d<best){best=d;drag=i}
+ });
+
+ if(drag>=0)canvas.setPointerCapture(e.pointerId);
+};
+
+canvas.onpointermove=e=>{
+ if(drag<0)return;
+
+ const m=current();
+ const p=position(e);
+
+ m.points[drag]={
+  x:Math.max(0,Math.min(1,p.x)),
+  y:Math.max(0,Math.min(1,p.y))
+ };
+
+ render();
+ send();
+};
+
+canvas.onpointerup=()=>drag=-1;
+canvas.onpointercancel=()=>drag=-1;
+
+async function connectDisplay(){
+ if(!Native){
+  alert("El módulo Android no está disponible.");
+  return;
+ }
+
+ try{
+  const result=await Native.start();
+
+  $("status").textContent=result.connected?
+   "Proyector conectado":
+   "No se detectó pantalla externa";
+
+  if(!result.connected){
+   alert("Comprueba que Android reconozca el televisor como pantalla externa independiente.");
+  }else{
+   send();
+  }
+ }catch(e){
+  alert("Error al conectar: "+e.message);
+ }
+}
+
+window.addEventListener("load",()=>{
+ addMesh("quad");
+});
+
+setInterval(()=>{
+ for(const el of media.values()){
+  if(el.tagName==="VIDEO"&&el.readyState>=2)render();
+ }
+},40);
