@@ -30,13 +30,13 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Instalar Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platforms;android-35
-            build-tools;35.0.0
-            platform-tools
+      - name: Comprobar Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls -la "$ANDROID_HOME"
+          find "$ANDROID_HOME/platforms" -maxdepth 1 -type d || true
+          find "$ANDROID_HOME/build-tools" -maxdepth 1 -type d || true
 
       - name: Instalar dependencias
         run: npm install
@@ -58,12 +58,8 @@ jobs:
       - name: Copiar código nativo
         run: |
           mkdir -p android/app/src/main/java/com/lumamap/app
-
-          cp native/MainActivity.java \
-            android/app/src/main/java/com/lumamap/app/
-
-          cp native/ExternalDisplayPlugin.java \
-            android/app/src/main/java/com/lumamap/app/
+          cp native/MainActivity.java android/app/src/main/java/com/lumamap/app/
+          cp native/ExternalDisplayPlugin.java android/app/src/main/java/com/lumamap/app/
 
       - name: Sincronizar Capacitor
         run: npx cap sync android
