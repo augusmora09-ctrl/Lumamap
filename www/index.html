@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>LumaMap</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:#0b1020;
+ color:white;
+ font-family:Arial,sans-serif;
+}
+header{
+ padding:15px;
+ background:#141a2c;
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ border-bottom:1px solid #303750;
+}
+header strong{font-size:20px}
+.status{font-size:11px;color:#aaa}
+main{padding:14px;max-width:800px;margin:auto}
+h2{font-size:15px}
+button{
+ background:#252e49;
+ color:white;
+ border:1px solid #394363;
+ border-radius:9px;
+ padding:11px;
+ font-size:13px;
+}
+.primary{background:#7549d8;border:0}
+.toolbar{
+ display:grid;
+ grid-template-columns:repeat(3,1fr);
+ gap:8px;
+ margin:12px 0;
+}
+.preview{
+ background:#000;
+ border:1px solid #394363;
+ border-radius:12px;
+ overflow:hidden;
+ position:relative;
+}
+canvas{width:100%;display:block;touch-action:none}
+.panel{
+ background:#151c30;
+ border:1px solid #303b59;
+ border-radius:12px;
+ padding:12px;
+ margin-top:12px;
+}
+.mesh{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ padding:10px;
+ background:#222b43;
+ margin-top:7px;
+ border-radius:8px;
+}
+.mesh.active{border:1px solid #a58aff}
+input,select{
+ background:#202941;
+ color:white;
+ border:1px solid #435071;
+ border-radius:7px;
+ padding:9px;
+ max-width:100%;
+}
+.prop{
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ gap:10px;
+ margin:12px 0;
+}
+.prop input{max-width:65%}
+.actions{
+ display:flex;
+ gap:8px;
+ margin-top:14px;
+}
+.actions button{flex:1}
+small{color:#aab3ca}
+</style>
+</head>
+
+<body>
+
+<header>
+ <strong>◈ LumaMap</strong>
+ <span class="status" id="status">Sin proyector</span>
+</header>
+
+<main>
+
+<h2>Vista previa de proyección</h2>
+
+<div class="preview">
+ <canvas id="editor" width="1280" height="720"></canvas>
+</div>
+
+<div class="toolbar">
+ <button class="primary" onclick="addMesh('quad')">+ Cuadrilátero</button>
+ <button class="primary" onclick="addMesh('grid')">+ Malla</button>
+ <button onclick="addImage()">Imagen</button>
+ <button onclick="addVideo()">Video</button>
+ <button onclick="changeColor()">Color</button>
+ <button onclick="toggleGuides()">Guías</button>
+</div>
+
+<input type="file" id="imageFile" accept="image/*" hidden>
+<input type="file" id="videoFile" accept="video/*" hidden>
+
+<div class="panel">
+ <h2>Superficies</h2>
+ <div id="meshList"></div>
+</div>
+
+<div class="panel">
+ <h2>Propiedades</h2>
+ <div id="properties">Selecciona una superficie.</div>
+</div>
+
+<div class="actions">
+ <button class="primary" onclick="connectDisplay()">
+ Conectar proyector
+ </button>
+ <button onclick="blackout()">Negro</button>
+</div>
+
+</main>
+
+<script src="capacitor.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>
