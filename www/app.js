@@ -499,7 +499,7 @@ canvas.onpointermove=e=>{
 canvas.onpointerup=()=>drag=-1;
 canvas.onpointercancel=()=>drag=-1;
 
-// DIAGNÓSTICO Y CONEXIÓN DE PANTALLAS
+// CONEXIÓN DE PANTALLAS
 
 async function connectDisplay(){
 
@@ -508,64 +508,69 @@ async function connectDisplay(){
   return;
  }
 
- $("status").textContent="Buscando pantallas...";
+ $("status").textContent="Conectando proyector...";
 
  try{
 
   const diagnostic=await Native.listDisplays();
-
-  console.log(
-   "Pantallas detectadas:",
-   diagnostic.displays
-  );
-
   const displays=diagnostic.displays||[];
 
-  if(displays.length===0){
-   $("status").textContent="Android no detecta pantallas";
+  console.log("Pantallas detectadas:",displays);
 
-   alert(
-    "Android no devolvió ninguna pantalla.\n\n"+
-    "Comprueba que el televisor esté conectado."
-   );
+  if(displays.length===0){
+
+   $("status").textContent="No hay pantallas detectadas";
+
+   alert("Android no detecta ninguna pantalla.");
 
    return;
   }
 
-  let message="PANTALLAS DETECTADAS:\n\n";
+  const external=displays.find(d=>
+   d.valid &&
+   d.presentation &&
+   d.id!==0
+  );
 
-  displays.forEach((d,i)=>{
-   message+=
-    "Pantalla "+(i+1)+"\n"+
-    "Nombre: "+d.name+"\n"+
-    "ID: "+d.id+"\n"+
-    "Válida: "+d.valid+"\n"+
-    "Presentación: "+d.presentation+"\n"+
-    "Flags: "+d.flags+"\n\n";
-  });
+  if(!external){
 
-  alert(message);
+   $("status").textContent="No hay pantalla compatible";
+
+   alert("No se encontró una pantalla compatible.");
+
+   return;
+  }
 
   const result=await Native.start();
 
-  $("status").textContent=result.connected?
-   "Proyector conectado":
-   "Pantalla detectada, pero no se pudo proyectar";
+  console.log("Resultado de conexión:",result);
 
   if(result.connected){
+
+   $("status").textContent="Proyector conectado";
+
    send();
+
+  }else{
+
+   $("status").textContent="Error de proyección";
+
+   alert(
+    "Android detectó el proyector, pero no pudo abrirlo.\n\n"+
+    (result.error||"Error desconocido")
+   );
   }
 
  }catch(e){
 
-  $("status").textContent="Error de detección";
+  $("status").textContent="Error de conexión";
+
+  console.error("Error conectando pantalla:",e);
 
   alert(
-   "Error al consultar las pantallas:\n"+
+   "Error al conectar la pantalla:\n\n"+
    (e.message||e)
   );
-
-  console.error(e);
  }
 }
 
