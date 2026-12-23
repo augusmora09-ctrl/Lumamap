@@ -3,6 +3,7 @@ package com.lumamap.app;
 
 import android.app.Presentation;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -12,7 +13,6 @@ import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.Toast;
 
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -33,6 +33,8 @@ public class ExternalDisplayPlugin extends Plugin
     private String latestScene =
         "{\"meshes\":[],\"blackout\":false}";
 
+    private String lastError = "";
+
     private final Handler handler =
         new Handler(Looper.getMainLooper());
 
@@ -46,8 +48,8 @@ public class ExternalDisplayPlugin extends Plugin
         }
     }
 
-    // Busca una pantalla externa compatible.
     private Display findDisplay() {
+
         if (manager == null) return null;
 
         Display[] displays = manager.getDisplays(
@@ -55,15 +57,8 @@ public class ExternalDisplayPlugin extends Plugin
         );
 
         for (Display display : displays) {
-            if (display.isValid()) return display;
-        }
-
-        // Si no aparece como PRESENTATION, busca otras pantallas.
-        Display[] allDisplays = manager.getDisplays();
-
-        for (Display display : allDisplays) {
             if (display.isValid() &&
-                display.getDisplayId() != Display.DEFAULT_DISPLAY) {
+                (display.getFlags() & Display.FLAG_PRESENTATION) != 0) {
                 return display;
             }
         }
@@ -71,7 +66,6 @@ public class ExternalDisplayPlugin extends Plugin
         return null;
     }
 
-    // Devuelve información de todas las pantallas detectadas.
     @PluginMethod
     public void listDisplays(PluginCall call) {
 
@@ -88,6 +82,7 @@ public class ExternalDisplayPlugin extends Plugin
                     item.put("flags", display.getFlags());
                     item.put("state", display.getState());
                     item.put("valid", display.isValid());
+
                     item.put(
                         "presentation",
                         (display.getFlags() &
@@ -97,7 +92,11 @@ public class ExternalDisplayPlugin extends Plugin
                     array.put(item);
 
                 } catch (Exception e) {
-                    // Continúa con la siguiente pantalla.
+                    android.util.Log.e(
+                        "LumaMap",
+                        "Error leyendo pantalla",
+                        e
+                    );
                 }
             }
         }
@@ -111,80 +110,120 @@ public class ExternalDisplayPlugin extends Plugin
     @PluginMethod
     public void start(PluginCall call) {
 
-        Display[] allDisplays = manager != null
-            ? manager.getDisplays()
-            : new Display[0];
+        handler.post(() -> {
 
-        Display display = findDisplay();
+            JSObject result = new JSObject();
 
-        JSObject result = new JSObject();
-        JSONArray array = new JSONArray();
+            Display display = findDisplay();
 
-        for (Display d : allDisplays) {
-            JSONObject item = new JSONObject();
-
-            try {
-                item.put("id", d.getDisplayId());
-                item.put("name", d.getName());
-                item.put("flags", d.getFlags());
-                item.put("state", d.getState());
-                item.put("valid", d.isValid());
-                item.put(
-                    "presentation",
-                    (d.getFlags() & Display.FLAG_PRESENTATION) != 0
+            if (display == null) {
+                result.put("connected", false);
+                result.put(
+                    "error",
+                    "No se encontró una pantalla compatible."
                 );
-                array.put(item);
-            } catch (Exception e) {
-                // Ignora entradas no disponibles.
+
+                call.resolve(result);
+                return;
             }
-        }
 
-        result.put("displays", array);
+            boolean opened = showPresentation(display);
 
-        if (display == null) {
-            result.put("connected", false);
-
-            Toast.makeText(
-                getContext(),
-                "No se detectaron pantallas externas",
-                Toast.LENGTH_LONG
-            ).show();
+            result.put("connected", opened);
+            result.put("displayName", display.getName());
+            result.put("displayId", display.getDisplayId());
+            result.put("error", lastError);
 
             call.resolve(result);
-            return;
-        }
-
-        boolean opened = showPresentation(display);
-
-        result.put("connected", opened);
-        result.put("displayName", display.getName());
-        result.put("displayId", display.getDisplayId());
-
-        call.resolve(result);
+        });
     }
 
     private boolean showPresentation(Display display) {
 
+        lastError = "";
+
+        if (display == null || !display.isValid()) {
+            lastError = "La pantalla no está disponible.";
+            return false;
+        }
+
+        // Si ya existe una presentación en esa pantalla,
+        // reutilizarla en lugar de cerrarla y crear otra.
+
         if (presentation != null) {
-            presentation.dismiss();
+
+            try {
+                if (presentation.isShowing() &&
+                    presentation.getDisplay().getDisplayId()
+                    == display.getDisplayId()) {
+
+                    presentation.pushScene(latestScene);
+                    return true;
+                }
+
+                presentation.dismiss();
+
+            } catch (Exception e) {
+                android.util.Log.e(
+                    "LumaMap",
+                    "Error cerrando presentación anterior",
+                    e
+                );
+            }
+
             presentation = null;
         }
 
         try {
-            presentation = new MappingPresentation(
-                getContext(),
-                display
-            );
 
-            presentation.show();
-            presentation.pushScene(latestScene);
+            MappingPresentation candidate =
+                new MappingPresentation(getContext(), display);
+
+            candidate.setOnDismissListener(dialog -> {
+
+                if (presentation == candidate) {
+                    presentation = null;
+                }
+
+                notifyStatus();
+            });
+
+            presentation = candidate;
+
+            candidate.show();
+
+            candidate.pushScene(latestScene);
 
             notifyStatus();
-            return presentation.isShowing();
+
+            return candidate.isShowing();
 
         } catch (Exception e) {
+
+            lastError =
+                e.getClass().getSimpleName() +
+                ": " +
+                String.valueOf(e.getMessage());
+
+            android.util.Log.e(
+                "LumaMap",
+                "No se pudo abrir la presentación",
+                e
+            );
+
+            if (presentation != null) {
+                try {
+                    if (presentation.isShowing()) {
+                        presentation.dismiss();
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+
             presentation = null;
+
             notifyStatus();
+
             return false;
         }
     }
@@ -199,7 +238,8 @@ public class ExternalDisplayPlugin extends Plugin
         }
 
         handler.post(() -> {
-            if (presentation != null) {
+            if (presentation != null &&
+                presentation.isShowing()) {
                 presentation.pushScene(latestScene);
             }
         });
@@ -210,8 +250,6 @@ public class ExternalDisplayPlugin extends Plugin
     @PluginMethod
     public void getStatus(PluginCall call) {
 
-        Display display = findDisplay();
-
         JSObject result = new JSObject();
 
         result.put(
@@ -219,6 +257,10 @@ public class ExternalDisplayPlugin extends Plugin
             presentation != null &&
             presentation.isShowing()
         );
+
+        result.put("error", lastError);
+
+        Display display = findDisplay();
 
         if (display != null) {
             result.put("displayName", display.getName());
@@ -230,8 +272,6 @@ public class ExternalDisplayPlugin extends Plugin
 
     private void notifyStatus() {
 
-        Display display = findDisplay();
-
         JSObject result = new JSObject();
 
         result.put(
@@ -239,6 +279,10 @@ public class ExternalDisplayPlugin extends Plugin
             presentation != null &&
             presentation.isShowing()
         );
+
+        result.put("error", lastError);
+
+        Display display = findDisplay();
 
         if (display != null) {
             result.put("displayName", display.getName());
@@ -250,7 +294,9 @@ public class ExternalDisplayPlugin extends Plugin
 
     @Override
     public void onDisplayAdded(int id) {
+
         handler.post(() -> {
+
             Display display = findDisplay();
 
             if (display != null) {
@@ -264,23 +310,39 @@ public class ExternalDisplayPlugin extends Plugin
     @Override
     public void onDisplayRemoved(int id) {
 
-        if (presentation != null &&
-            presentation.getDisplay().getDisplayId() == id) {
+        handler.post(() -> {
 
-            presentation.dismiss();
-            presentation = null;
-        }
+            if (presentation != null &&
+                presentation.getDisplay().getDisplayId() == id) {
 
-        notifyStatus();
+                try {
+                    presentation.dismiss();
+                } catch (Exception e) {
+                    android.util.Log.e(
+                        "LumaMap",
+                        "Error cerrando pantalla",
+                        e
+                    );
+                }
+
+                presentation = null;
+            }
+
+            notifyStatus();
+        });
     }
 
     @Override
     public void onDisplayChanged(int id) {
+
         handler.post(() -> {
+
             Display display = findDisplay();
 
             if (display != null &&
-                (presentation == null || !presentation.isShowing())) {
+                (presentation == null ||
+                !presentation.isShowing())) {
+
                 showPresentation(display);
             }
 
@@ -296,7 +358,16 @@ public class ExternalDisplayPlugin extends Plugin
         }
 
         if (presentation != null) {
-            presentation.dismiss();
+            try {
+                presentation.dismiss();
+            } catch (Exception e) {
+                android.util.Log.e(
+                    "LumaMap",
+                    "Error al destruir presentación",
+                    e
+                );
+            }
+
             presentation = null;
         }
 
@@ -341,6 +412,7 @@ public class ExternalDisplayPlugin extends Plugin
             webView.getSettings().setDomStorageEnabled(true);
 
             webView.setWebViewClient(new WebViewClient() {
+
                 @Override
                 public void onPageFinished(
                     WebView view,
@@ -366,7 +438,9 @@ public class ExternalDisplayPlugin extends Plugin
             String quoted = JSONObject.quote(json);
 
             webView.post(() -> {
+
                 if (webView != null) {
+
                     webView.evaluateJavascript(
                         "window.setProjectionData && " +
                         "window.setProjectionData(JSON.parse(" +
