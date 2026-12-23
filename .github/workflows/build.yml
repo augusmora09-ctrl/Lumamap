@@ -20,11 +20,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Configurar Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
+- name: Configurar Node
+  uses: actions/setup-node@v4
+  with:
+    node-version: 20
 
       - name: Configurar Java
         uses: actions/setup-java@v5
