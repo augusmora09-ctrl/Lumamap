@@ -1,0 +1,51 @@
+name: Build LumaMap APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar dependencias
+        run: npm install
+
+      - name: Crear proyecto Android
+        run: npx cap add android
+
+      - name: Instalar código nativo
+        run: |
+          mkdir -p android/app/src/main/java/com/lumamap/app
+          cp native/MainActivity.java android/app/src/main/java/com/lumamap/app/
+          cp native/ExternalDisplayPlugin.java android/app/src/main/java/com/lumamap/app/
+
+      - name: Compilar APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LumaMap-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
