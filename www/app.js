@@ -1,3 +1,4 @@
+
 const canvas=document.getElementById("editor");
 const ctx=canvas.getContext("2d");
 
@@ -47,6 +48,8 @@ function addMesh(type){
  selected=m.id;
  renderAll();
  send();
+
+ return m;
 }
 
 function current(){
@@ -131,10 +134,12 @@ function paint(target,w,h,show=false){
    target.globalAlpha=m.opacity;
    target.fillStyle=m.color;
    target.beginPath();
+
    corners.forEach((p,i)=>{
     if(i===0)target.moveTo(p.x,p.y);
     else target.lineTo(p.x,p.y);
    });
+
    target.closePath();
    target.fill();
    target.restore();
@@ -178,19 +183,23 @@ function paint(target,w,h,show=false){
 
    for(let y=0;y<m.rows;y++){
     target.beginPath();
+
     for(let x=0;x<m.cols;x++){
      const p=pts[y*m.cols+x];
      x?target.lineTo(p.x,p.y):target.moveTo(p.x,p.y);
     }
+
     target.stroke();
    }
 
    for(let x=0;x<m.cols;x++){
     target.beginPath();
+
     for(let y=0;y<m.rows;y++){
      const p=pts[y*m.cols+x];
      y?target.lineTo(p.x,p.y):target.moveTo(p.x,p.y);
     }
+
     target.stroke();
    }
 
@@ -241,7 +250,11 @@ function renderList(){
   del.onclick=()=>{
    meshes=meshes.filter(x=>x.id!==m.id);
    media.delete(m.id);
-   if(selected===m.id)selected=meshes[0]?.id||null;
+
+   if(selected===m.id){
+    selected=meshes[0]?.id||null;
+   }
+
    renderAll();
    send();
   };
@@ -256,6 +269,7 @@ function renderProperties(){
  const m=current();
 
  box.innerHTML="";
+
  if(!m){
   box.textContent="Selecciona una superficie.";
   return;
@@ -263,6 +277,7 @@ function renderProperties(){
 
  const name=document.createElement("input");
  name.value=m.name;
+
  name.onchange=()=>{
   m.name=name.value;
   renderList();
@@ -272,6 +287,7 @@ function renderProperties(){
  const color=document.createElement("input");
  color.type="color";
  color.value=m.color;
+
  color.oninput=()=>{
   m.color=color.value;
   m.content="color";
@@ -287,6 +303,7 @@ function renderProperties(){
  opacity.max=1;
  opacity.step=.01;
  opacity.value=m.opacity;
+
  opacity.oninput=()=>{
   m.opacity=+opacity.value;
   render();
@@ -296,6 +313,7 @@ function renderProperties(){
  const visible=document.createElement("input");
  visible.type="checkbox";
  visible.checked=m.visible;
+
  visible.onchange=()=>{
   m.visible=visible.checked;
   render();
@@ -307,15 +325,19 @@ function renderProperties(){
   <option value="quad">4 puntos</option>
   <option value="grid">Malla 5×5</option>
  `;
+
  type.value=m.type;
+
  type.onchange=()=>{
   const old=m;
+
   const replacement={
    ...old,
    type:type.value,
    cols:type.value==="grid"?5:2,
    rows:type.value==="grid"?5:2
   };
+
   replacement.points=[];
 
   for(let y=0;y<replacement.rows;y++){
@@ -328,6 +350,7 @@ function renderProperties(){
   }
 
   meshes=meshes.map(x=>x.id===old.id?replacement:x);
+
   renderAll();
   send();
  };
@@ -362,12 +385,15 @@ function loadMedia(file,type){
  if(!file)return;
 
  const m=current()||addMesh("quad");
+
  const reader=new FileReader();
 
  reader.onload=()=>{
   m.content=type;
   m.src=reader.result;
+
   media.delete(m.id);
+
   renderAll();
   send();
  };
@@ -375,13 +401,20 @@ function loadMedia(file,type){
  reader.readAsDataURL(file);
 }
 
-$("imageFile").onchange=e=>loadMedia(e.target.files[0],"image");
-$("videoFile").onchange=e=>loadMedia(e.target.files[0],"video");
+$("imageFile").onchange=e=>{
+ loadMedia(e.target.files[0],"image");
+};
+
+$("videoFile").onchange=e=>{
+ loadMedia(e.target.files[0],"video");
+};
 
 function changeColor(){
  const m=current()||addMesh("quad");
+
  m.content="color";
  m.src=null;
+
  renderAll();
  send();
 }
@@ -393,6 +426,7 @@ function toggleGuides(){
 
 function blackout(){
  dark=!dark;
+ render();
  send();
 }
 
@@ -404,11 +438,18 @@ function serialize(){
 }
 
 function send(){
- Native?.update({scene:serialize()}).catch(()=>{});
+ if(!Native)return;
+
+ Native.update({
+  scene:serialize()
+ }).catch(e=>{
+  console.error("Error enviando escena:",e);
+ });
 }
 
 function position(e){
  const r=canvas.getBoundingClientRect();
+
  return {
   x:(e.clientX-r.left)/r.width,
   y:(e.clientY-r.top)/r.height
@@ -421,20 +462,29 @@ canvas.onpointerdown=e=>{
 
  const p=position(e);
  let best=.04;
+
  drag=-1;
 
  m.points.forEach((q,i)=>{
   const d=Math.hypot(q.x-p.x,q.y-p.y);
-  if(d<best){best=d;drag=i}
+
+  if(d<best){
+   best=d;
+   drag=i;
+  }
  });
 
- if(drag>=0)canvas.setPointerCapture(e.pointerId);
+ if(drag>=0){
+  canvas.setPointerCapture(e.pointerId);
+ }
 };
 
 canvas.onpointermove=e=>{
  if(drag<0)return;
 
  const m=current();
+ if(!m)return;
+
  const p=position(e);
 
  m.points[drag]={
@@ -449,28 +499,77 @@ canvas.onpointermove=e=>{
 canvas.onpointerup=()=>drag=-1;
 canvas.onpointercancel=()=>drag=-1;
 
+// DIAGNÓSTICO Y CONEXIÓN DE PANTALLAS
+
 async function connectDisplay(){
+
  if(!Native){
   alert("El módulo Android no está disponible.");
   return;
  }
 
+ $("status").textContent="Buscando pantallas...";
+
  try{
+
+  const diagnostic=await Native.listDisplays();
+
+  console.log(
+   "Pantallas detectadas:",
+   diagnostic.displays
+  );
+
+  const displays=diagnostic.displays||[];
+
+  if(displays.length===0){
+   $("status").textContent="Android no detecta pantallas";
+
+   alert(
+    "Android no devolvió ninguna pantalla.\n\n"+
+    "Comprueba que el televisor esté conectado."
+   );
+
+   return;
+  }
+
+  let message="PANTALLAS DETECTADAS:\n\n";
+
+  displays.forEach((d,i)=>{
+   message+=
+    "Pantalla "+(i+1)+"\n"+
+    "Nombre: "+d.name+"\n"+
+    "ID: "+d.id+"\n"+
+    "Válida: "+d.valid+"\n"+
+    "Presentación: "+d.presentation+"\n"+
+    "Flags: "+d.flags+"\n\n";
+  });
+
+  alert(message);
+
   const result=await Native.start();
 
   $("status").textContent=result.connected?
    "Proyector conectado":
-   "No se detectó pantalla externa";
+   "Pantalla detectada, pero no se pudo proyectar";
 
-  if(!result.connected){
-   alert("Comprueba que Android reconozca el televisor como pantalla externa independiente.");
-  }else{
+  if(result.connected){
    send();
   }
+
  }catch(e){
-  alert("Error al conectar: "+e.message);
+
+  $("status").textContent="Error de detección";
+
+  alert(
+   "Error al consultar las pantallas:\n"+
+   (e.message||e)
+  );
+
+  console.error(e);
  }
 }
+
+// INICIO
 
 window.addEventListener("load",()=>{
  addMesh("quad");
@@ -478,6 +577,8 @@ window.addEventListener("load",()=>{
 
 setInterval(()=>{
  for(const el of media.values()){
-  if(el.tagName==="VIDEO"&&el.readyState>=2)render();
+  if(el.tagName==="VIDEO"&&el.readyState>=2){
+   render();
+  }
  }
 },40);
