@@ -3,6 +3,13 @@ package com.lumamap.app;
 
 import android.app.Presentation;
 import android.content.Context;
+import android.content.ContentValues;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.MediaStore;
+import android.util.Base64;
+
+import java.io.OutputStream;
 import android.content.DialogInterface;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
@@ -64,6 +71,96 @@ public class ExternalDisplayPlugin extends Plugin
         }
 
         return null;
+    }
+
+
+    @PluginMethod
+    public void savePng(PluginCall call) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            JSObject result = new JSObject();
+            result.put("saved", false);
+            result.put("error", "Guardar en galería requiere Android 10 o superior.");
+            call.resolve(result);
+            return;
+        }
+
+        String dataUrl = call.getString("dataUrl");
+        String filename = call.getString("filename", "lumamap-plano.png");
+
+        if (dataUrl == null || !dataUrl.startsWith("data:image/png;base64,")) {
+            JSObject result = new JSObject();
+            result.put("saved", false);
+            result.put("error", "Los datos PNG no son válidos.");
+            call.resolve(result);
+            return;
+        }
+
+        Uri imageUri = null;
+
+        try {
+            String encoded = dataUrl.substring(dataUrl.indexOf(",") + 1);
+            byte[] imageBytes = Base64.decode(encoded, Base64.DEFAULT);
+
+            // Evita nombres de archivo con rutas o caracteres problemáticos.
+            filename = filename.replaceAll("[^A-Za-z0-9._-]", "_");
+            if (!filename.toLowerCase().endsWith(".png")) {
+                filename += ".png";
+            }
+
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, filename);
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LumaMap");
+            values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+            imageUri = getContext().getContentResolver().insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                values
+            );
+
+            if (imageUri == null) {
+                throw new Exception("Android no pudo crear el archivo de imagen.");
+            }
+
+            try (OutputStream output = getContext()
+                    .getContentResolver().openOutputStream(imageUri)) {
+                if (output == null) {
+                    throw new Exception("No se pudo abrir el archivo de destino.");
+                }
+                output.write(imageBytes);
+                output.flush();
+            }
+
+            ContentValues completed = new ContentValues();
+            completed.put(MediaStore.Images.Media.IS_PENDING, 0);
+
+            getContext().getContentResolver().update(
+                imageUri,
+                completed,
+                null,
+                null
+            );
+
+            JSObject result = new JSObject();
+            result.put("saved", true);
+            result.put("uri", imageUri.toString());
+            call.resolve(result);
+
+        } catch (Exception e) {
+            if (imageUri != null) {
+                try {
+                    getContext().getContentResolver().delete(imageUri, null, null);
+                } catch (Exception ignored) {
+                }
+            }
+
+            JSObject result = new JSObject();
+            result.put("saved", false);
+            result.put("error", e.getMessage() == null
+                ? e.getClass().getSimpleName()
+                : e.getMessage());
+            call.resolve(result);
+        }
     }
 
     @PluginMethod
