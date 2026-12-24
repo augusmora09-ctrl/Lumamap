@@ -1,4 +1,3 @@
-
 package com.lumamap.app;
 
 import android.app.Presentation;
@@ -10,7 +9,6 @@ import android.provider.MediaStore;
 import android.util.Base64;
 
 import java.io.OutputStream;
-import android.content.DialogInterface;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -38,7 +36,7 @@ public class ExternalDisplayPlugin extends Plugin
     private MappingPresentation presentation;
 
     private String latestScene =
-        "{\"meshes\":[],\"blackout\":false}";
+        "{\"meshes\":[],\"blackout\":false,\"testPattern\":false}";
 
     private String lastError = "";
 
@@ -56,7 +54,6 @@ public class ExternalDisplayPlugin extends Plugin
     }
 
     private Display findDisplay() {
-
         if (manager == null) return null;
 
         Display[] displays = manager.getDisplays(
@@ -73,7 +70,6 @@ public class ExternalDisplayPlugin extends Plugin
         return null;
     }
 
-
     @PluginMethod
     public void savePng(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -85,7 +81,7 @@ public class ExternalDisplayPlugin extends Plugin
         }
 
         String dataUrl = call.getString("dataUrl");
-        String filename = call.getString("filename", "lumamap-plano.png");
+        String filename = call.getString("filename", "lumamap-superficies.png");
 
         if (dataUrl == null || !dataUrl.startsWith("data:image/png;base64,")) {
             JSObject result = new JSObject();
@@ -101,7 +97,6 @@ public class ExternalDisplayPlugin extends Plugin
             String encoded = dataUrl.substring(dataUrl.indexOf(",") + 1);
             byte[] imageBytes = Base64.decode(encoded, Base64.DEFAULT);
 
-            // Evita nombres de archivo con rutas o caracteres problemáticos.
             filename = filename.replaceAll("[^A-Za-z0-9._-]", "_");
             if (!filename.toLowerCase().endsWith(".png")) {
                 filename += ".png";
@@ -165,78 +160,56 @@ public class ExternalDisplayPlugin extends Plugin
 
     @PluginMethod
     public void listDisplays(PluginCall call) {
-
         JSONArray array = new JSONArray();
 
         if (manager != null) {
             for (Display display : manager.getDisplays()) {
-
                 JSONObject item = new JSONObject();
-
                 try {
                     item.put("id", display.getDisplayId());
                     item.put("name", display.getName());
                     item.put("flags", display.getFlags());
                     item.put("state", display.getState());
                     item.put("valid", display.isValid());
-
                     item.put(
                         "presentation",
-                        (display.getFlags() &
-                        Display.FLAG_PRESENTATION) != 0
+                        (display.getFlags() & Display.FLAG_PRESENTATION) != 0
                     );
-
                     array.put(item);
-
                 } catch (Exception e) {
-                    android.util.Log.e(
-                        "LumaMap",
-                        "Error leyendo pantalla",
-                        e
-                    );
+                    android.util.Log.e("LumaMap", "Error leyendo pantalla", e);
                 }
             }
         }
 
         JSObject result = new JSObject();
         result.put("displays", array);
-
         call.resolve(result);
     }
 
     @PluginMethod
     public void start(PluginCall call) {
-
         handler.post(() -> {
-
             JSObject result = new JSObject();
-
             Display display = findDisplay();
 
             if (display == null) {
                 result.put("connected", false);
-                result.put(
-                    "error",
-                    "No se encontró una pantalla compatible."
-                );
-
+                result.put("error", "No se encontró una pantalla compatible.");
                 call.resolve(result);
                 return;
             }
 
             boolean opened = showPresentation(display);
-
             result.put("connected", opened);
             result.put("displayName", display.getName());
             result.put("displayId", display.getDisplayId());
             result.put("error", lastError);
-
             call.resolve(result);
         });
     }
 
     private boolean showPresentation(Display display) {
-
         lastError = "";
 
         if (display == null || !display.isValid()) {
@@ -244,69 +217,38 @@ public class ExternalDisplayPlugin extends Plugin
             return false;
         }
 
-        // Si ya existe una presentación en esa pantalla,
-        // reutilizarla en lugar de cerrarla y crear otra.
-
         if (presentation != null) {
-
             try {
                 if (presentation.isShowing() &&
-                    presentation.getDisplay().getDisplayId()
-                    == display.getDisplayId()) {
-
+                    presentation.getDisplay().getDisplayId() == display.getDisplayId()) {
                     presentation.pushScene(latestScene);
                     return true;
                 }
-
                 presentation.dismiss();
-
             } catch (Exception e) {
-                android.util.Log.e(
-                    "LumaMap",
-                    "Error cerrando presentación anterior",
-                    e
-                );
+                android.util.Log.e("LumaMap", "Error cerrando presentación anterior", e);
             }
-
             presentation = null;
         }
 
         try {
-
-            MappingPresentation candidate =
-                new MappingPresentation(getContext(), display);
-
+            MappingPresentation candidate = new MappingPresentation(getContext(), display);
             candidate.setOnDismissListener(dialog -> {
-
                 if (presentation == candidate) {
                     presentation = null;
                 }
-
                 notifyStatus();
             });
 
             presentation = candidate;
-
             candidate.show();
-
             candidate.pushScene(latestScene);
-
             notifyStatus();
-
             return candidate.isShowing();
 
         } catch (Exception e) {
-
-            lastError =
-                e.getClass().getSimpleName() +
-                ": " +
-                String.valueOf(e.getMessage());
-
-            android.util.Log.e(
-                "LumaMap",
-                "No se pudo abrir la presentación",
-                e
-            );
+            lastError = e.getClass().getSimpleName() + ": " + String.valueOf(e.getMessage());
+            android.util.Log.e("LumaMap", "No se pudo abrir la presentación", e);
 
             if (presentation != null) {
                 try {
@@ -316,18 +258,14 @@ public class ExternalDisplayPlugin extends Plugin
                 } catch (Exception ignored) {
                 }
             }
-
             presentation = null;
-
             notifyStatus();
-
             return false;
         }
     }
 
     @PluginMethod
     public void update(PluginCall call) {
-
         JSObject scene = call.getObject("scene");
 
         if (scene != null) {
@@ -335,8 +273,7 @@ public class ExternalDisplayPlugin extends Plugin
         }
 
         handler.post(() -> {
-            if (presentation != null &&
-                presentation.isShowing()) {
+            if (presentation != null && presentation.isShowing()) {
                 presentation.pushScene(latestScene);
             }
         });
@@ -346,138 +283,89 @@ public class ExternalDisplayPlugin extends Plugin
 
     @PluginMethod
     public void getStatus(PluginCall call) {
-
         JSObject result = new JSObject();
-
-        result.put(
-            "connected",
-            presentation != null &&
-            presentation.isShowing()
-        );
-
+        result.put("connected", presentation != null && presentation.isShowing());
         result.put("error", lastError);
 
         Display display = findDisplay();
-
         if (display != null) {
             result.put("displayName", display.getName());
             result.put("displayId", display.getDisplayId());
         }
-
         call.resolve(result);
     }
 
     private void notifyStatus() {
-
         JSObject result = new JSObject();
-
-        result.put(
-            "connected",
-            presentation != null &&
-            presentation.isShowing()
-        );
-
+        result.put("connected", presentation != null && presentation.isShowing());
         result.put("error", lastError);
 
         Display display = findDisplay();
-
         if (display != null) {
             result.put("displayName", display.getName());
             result.put("displayId", display.getDisplayId());
         }
-
         notifyListeners("displayStatus", result);
     }
 
     @Override
     public void onDisplayAdded(int id) {
-
         handler.post(() -> {
-
             Display display = findDisplay();
-
             if (display != null) {
                 showPresentation(display);
             }
-
             notifyStatus();
         });
     }
 
     @Override
     public void onDisplayRemoved(int id) {
-
         handler.post(() -> {
-
             if (presentation != null &&
                 presentation.getDisplay().getDisplayId() == id) {
-
                 try {
                     presentation.dismiss();
                 } catch (Exception e) {
-                    android.util.Log.e(
-                        "LumaMap",
-                        "Error cerrando pantalla",
-                        e
-                    );
+                    android.util.Log.e("LumaMap", "Error cerrando pantalla", e);
                 }
-
                 presentation = null;
             }
-
             notifyStatus();
         });
     }
 
     @Override
     public void onDisplayChanged(int id) {
-
         handler.post(() -> {
-
             Display display = findDisplay();
-
-            if (display != null &&
-                (presentation == null ||
-                !presentation.isShowing())) {
-
+            if (display != null && (presentation == null || !presentation.isShowing())) {
                 showPresentation(display);
             }
-
             notifyStatus();
         });
     }
 
     @Override
     protected void handleOnDestroy() {
-
         if (manager != null) {
             manager.unregisterDisplayListener(this);
         }
-
         if (presentation != null) {
             try {
                 presentation.dismiss();
             } catch (Exception e) {
-                android.util.Log.e(
-                    "LumaMap",
-                    "Error al destruir presentación",
-                    e
-                );
+                android.util.Log.e("LumaMap", "Error al destruir presentación", e);
             }
-
             presentation = null;
         }
-
         super.handleOnDestroy();
     }
 
-    private static class MappingPresentation
-            extends Presentation {
-
+    private static class MappingPresentation extends Presentation {
         private WebView webView;
-
         private String latestScene =
-            "{\"meshes\":[],\"blackout\":false}";
+            "{\"meshes\":[],\"blackout\":false,\"testPattern\":false}";
 
         MappingPresentation(Context context, Display display) {
             super(context, display);
@@ -485,7 +373,6 @@ public class ExternalDisplayPlugin extends Plugin
 
         @Override
         protected void onCreate(Bundle savedInstanceState) {
-
             super.onCreate(savedInstanceState);
 
             getWindow().setFlags(
@@ -500,57 +387,35 @@ public class ExternalDisplayPlugin extends Plugin
             );
 
             webView = new WebView(getContext());
-
-            webView.setBackgroundColor(
-                android.graphics.Color.BLACK
-            );
-
+            webView.setBackgroundColor(android.graphics.Color.BLACK);
             webView.getSettings().setJavaScriptEnabled(true);
             webView.getSettings().setDomStorageEnabled(true);
 
             webView.setWebViewClient(new WebViewClient() {
-
                 @Override
-                public void onPageFinished(
-                    WebView view,
-                    String url
-                ) {
+                public void onPageFinished(WebView view, String url) {
                     pushScene(latestScene);
                 }
             });
 
             setContentView(webView);
-
-            webView.loadUrl(
-                "file:///android_asset/public/projection.html"
-            );
+            webView.loadUrl("file:///android_asset/public/projection.html");
         }
 
         void pushScene(String json) {
-
             latestScene = json;
-
             if (webView == null) return;
 
             String quoted = JSONObject.quote(json);
-
             webView.post(() -> {
-
                 if (webView != null) {
-
                     webView.evaluateJavascript(
-                        "window.setProjectionData && " +
-                        "window.setProjectionData(JSON.parse(" +
+                        "window.setProjectionData && window.setProjectionData(JSON.parse(" +
                         quoted + "));",
                         null
                     );
                 }
             });
-        }
-
-        @Override
-        protected void onStop() {
-            super.onStop();
         }
     }
 }
