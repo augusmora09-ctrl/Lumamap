@@ -13,11 +13,474 @@ let dark=false;
 let drag=-1;
 let media=new Map();
 
+const DB_NAME="LumaMapDB";
+const DB_VERSION=1;
+const STORE="projects";
+
+let database=null;
+
+// --------------------------------
+// BASE DE DATOS
+// --------------------------------
+
+function openDatabase(){
+
+ return new Promise((resolve,reject)=>{
+
+  const request=indexedDB.open(DB_NAME,DB_VERSION);
+
+  request.onupgradeneeded=e=>{
+
+   const db=e.target.result;
+
+   if(!db.objectStoreNames.contains(STORE)){
+    db.createObjectStore(STORE,{
+     keyPath:"id"
+    });
+   }
+  };
+
+  request.onsuccess=e=>{
+   database=e.target.result;
+   resolve(database);
+  };
+
+  request.onerror=()=>{
+   reject(request.error);
+  };
+ });
+}
+
+async function dbRequest(mode,action){
+
+ const db=database||await openDatabase();
+
+ return new Promise((resolve,reject)=>{
+
+  const transaction=db.transaction(STORE,mode);
+  const store=transaction.objectStore(STORE);
+
+  const request=action(store);
+
+  request.onsuccess=()=>{
+   resolve(request.result);
+  };
+
+  request.onerror=()=>{
+   reject(request.error);
+  };
+ });
+}
+
+// --------------------------------
+// PROYECTOS
+// --------------------------------
+
+function createProject(){
+
+ return {
+  format:"lumamap",
+  version:1,
+  name:"Proyecto LumaMap",
+  date:new Date().toISOString(),
+  blackout:dark,
+  meshes:meshes
+ };
+}
+
+async function saveProject(){
+
+ try{
+
+  const name=prompt(
+   "Nombre del proyecto:",
+   "Mi mapping"
+  );
+
+  if(name===null)return;
+
+  const project=createProject();
+
+  project.name=name.trim()||"Proyecto LumaMap";
+  project.date=new Date().toISOString();
+
+  const record={
+   id:"project-"+Date.now(),
+   ...project
+  };
+
+  await dbRequest("readwrite",store=>store.put(record));
+
+  $("status").textContent="Proyecto guardado";
+
+  alert("Proyecto guardado correctamente.");
+
+ }catch(e){
+
+  console.error(e);
+
+  alert(
+   "No se pudo guardar el proyecto.\n\n"+
+   (e.message||e)
+  );
+ }
+}
+
+async function loadProject(){
+
+ try{
+
+  const projects=await dbRequest(
+   "readonly",
+   store=>store.getAll()
+  );
+
+  if(!projects||projects.length===0){
+
+   alert("Todavía no hay proyectos guardados.");
+   return;
+  }
+
+  projects.sort((a,b)=>
+   new Date(b.date)-new Date(a.date)
+  );
+
+  const options=projects.map((p,i)=>
+   (i+1)+". "+p.name+
+   " ("+new Date(p.date).toLocaleString()+")"
+  ).join("\n");
+
+  const choice=prompt(
+   "Escribe el número del proyecto que quieres cargar:\n\n"+
+   options
+  );
+
+  if(choice===null)return;
+
+  const index=Number(choice)-1;
+
+  if(!Number.isInteger(index)||!projects[index]){
+   alert("Selección no válida.");
+   return;
+  }
+
+  applyProject(projects[index]);
+
+  alert("Proyecto cargado correctamente.");
+
+ }catch(e){
+
+  console.error(e);
+
+  alert(
+   "No se pudo cargar el proyecto.\n\n"+
+   (e.message||e)
+  );
+ }
+}
+
+function applyProject(project){
+
+ if(!project||!Array.isArray(project.meshes)){
+  throw new Error("El archivo no contiene un proyecto válido.");
+ }
+
+ meshes=project.meshes;
+ dark=!!project.blackout;
+
+ selected=meshes[0]?.id||null;
+
+ media.forEach(el=>{
+  if(el.tagName==="VIDEO"){
+   el.pause();
+   el.removeAttribute("src");
+   el.load();
+  }
+ });
+
+ media.clear();
+
+ renderAll();
+ send();
+
+ $("status").textContent="Proyecto cargado";
+}
+
+function downloadBlob(blob,filename){
+
+ const url=URL.createObjectURL(blob);
+
+ const a=document.createElement("a");
+
+ a.href=url;
+ a.download=filename;
+
+ document.body.appendChild(a);
+ a.click();
+ a.remove();
+
+ setTimeout(()=>{
+  URL.revokeObjectURL(url);
+ },3000);
+}
+
+function exportProject(){
+
+ try{
+
+  const project=createProject();
+
+  const blob=new Blob(
+   [JSON.stringify(project)],
+   {type:"application/json"}
+  );
+
+  downloadBlob(
+   blob,
+   "lumamap-"+Date.now()+".lumamap"
+  );
+
+ }catch(e){
+
+  console.error(e);
+
+  alert(
+   "No se pudo exportar el proyecto.\n\n"+
+   (e.message||e)
+  );
+ }
+}
+
+function importProject(){
+
+ $("projectFile").click();
+}
+
+$("projectFile").onchange=async e=>{
+
+ const file=e.target.files[0];
+
+ if(!file)return;
+
+ try{
+
+  const text=await file.text();
+  const project=JSON.parse(text);
+
+  if(project.format!=="lumamap"){
+   throw new Error("El archivo no es un proyecto LumaMap.");
+  }
+
+  if(!confirm(
+   "¿Quieres cargar este proyecto?\n\n"+
+   (project.name||"Proyecto sin nombre")+
+   "\n\nEl mapping actual será reemplazado."
+  )){
+   return;
+  }
+
+  applyProject(project);
+
+  alert("Proyecto importado correctamente.");
+
+ }catch(error){
+
+  console.error(error);
+
+  alert(
+   "No se pudo importar el proyecto.\n\n"+
+   (error.message||error)
+  );
+
+ }finally{
+
+  e.target.value="";
+ }
+};
+
+// --------------------------------
+// EXPORTAR PLANO PNG
+// --------------------------------
+
+function exportMappingPNG(){
+
+ try{
+
+  const w=1920;
+  const h=1080;
+
+  const output=document.createElement("canvas");
+
+  output.width=w;
+  output.height=h;
+
+  const c=output.getContext("2d");
+
+  c.fillStyle="#101010";
+  c.fillRect(0,0,w,h);
+
+  const palette=[
+   "#ff4545",
+   "#35a7ff",
+   "#32d583",
+   "#ffd43b",
+   "#b77bff",
+   "#ff8c42",
+   "#27d6c5",
+   "#ff66ad",
+   "#c5e84b",
+   "#a0a0ff",
+   "#f5a3d7",
+   "#a4e3ff"
+  ];
+
+  c.textAlign="left";
+  c.textBaseline="middle";
+
+  meshes.forEach((m,index)=>{
+
+   if(!m.visible)return;
+
+   const color=palette[index%palette.length];
+
+   const pts=m.points.map(p=>({
+    x:p.x*w,
+    y:p.y*h
+   }));
+
+   if(!pts.length)return;
+
+   // Relleno de la superficie.
+
+   c.save();
+
+   c.globalAlpha=.32;
+   c.fillStyle=color;
+
+   c.beginPath();
+
+   pts.forEach((p,i)=>{
+    if(i===0)c.moveTo(p.x,p.y);
+    else c.lineTo(p.x,p.y);
+   });
+
+   c.closePath();
+   c.fill();
+
+   c.globalAlpha=1;
+   c.strokeStyle=color;
+   c.lineWidth=5;
+
+   // Contorno.
+
+   c.stroke();
+
+   // Líneas de la malla.
+
+   c.lineWidth=2;
+
+   for(let y=0;y<m.rows;y++){
+
+    c.beginPath();
+
+    for(let x=0;x<m.cols;x++){
+
+     const p=pts[y*m.cols+x];
+
+     if(x===0)c.moveTo(p.x,p.y);
+     else c.lineTo(p.x,p.y);
+    }
+
+    c.stroke();
+   }
+
+   for(let x=0;x<m.cols;x++){
+
+    c.beginPath();
+
+    for(let y=0;y<m.rows;y++){
+
+     const p=pts[y*m.cols+x];
+
+     if(y===0)c.moveTo(p.x,p.y);
+     else c.lineTo(p.x,p.y);
+    }
+
+    c.stroke();
+   }
+
+   // Puntos de control.
+
+   pts.forEach(p=>{
+
+    c.beginPath();
+    c.arc(p.x,p.y,7,0,Math.PI*2);
+
+    c.fillStyle="#ffffff";
+    c.fill();
+
+    c.strokeStyle=color;
+    c.lineWidth=3;
+    c.stroke();
+   });
+
+   // Nombre de la superficie.
+
+   const minX=Math.min(...pts.map(p=>p.x));
+   const minY=Math.min(...pts.map(p=>p.y));
+
+   c.font="bold 25px Arial";
+   c.fillStyle=color;
+
+   c.fillText(
+    m.name||"Superficie "+(index+1),
+    minX+10,
+    Math.max(25,minY-15)
+   );
+
+   c.restore();
+  });
+
+  c.fillStyle="#ffffff";
+  c.font="bold 28px Arial";
+
+  c.fillText("LumaMap - Plano de mapping",30,40);
+
+  output.toBlob(blob=>{
+
+   if(!blob){
+    alert("No se pudo generar la imagen.");
+    return;
+   }
+
+   downloadBlob(
+    blob,
+    "lumamap-plano-"+Date.now()+".png"
+   );
+
+  },"image/png");
+
+ }catch(e){
+
+  console.error(e);
+
+  alert(
+   "Error exportando el plano.\n\n"+
+   (e.message||e)
+  );
+ }
+}
+
+// --------------------------------
+// EDITOR
+// --------------------------------
+
 function id(){
  return Math.random().toString(36).slice(2,10);
 }
 
 function addMesh(type){
+
  const cols=type==="grid"?5:2;
  const rows=type==="grid"?5:2;
 
@@ -46,6 +509,7 @@ function addMesh(type){
 
  meshes.push(m);
  selected=m.id;
+
  renderAll();
  send();
 
@@ -56,32 +520,55 @@ function current(){
  return meshes.find(m=>m.id===selected);
 }
 
+// --------------------------------
+// MEDIOS
+// --------------------------------
+
 function mediaFor(m){
+
  if(!m.src)return null;
 
  let el=media.get(m.id);
 
  if(el&&el._src===m.src)return el;
 
+ if(el&&el.tagName==="VIDEO"){
+  el.pause();
+  el.removeAttribute("src");
+  el.load();
+ }
+
  if(m.content==="video"){
+
   el=document.createElement("video");
+
   el.src=m.src;
   el.loop=true;
   el.muted=true;
   el.autoplay=true;
   el.playsInline=true;
+  el.preload="auto";
+
   el.play().catch(()=>{});
+
  }else{
+
   el=new Image();
   el.src=m.src;
  }
 
  el._src=m.src;
  media.set(m.id,el);
+
  return el;
 }
 
+// --------------------------------
+// DIBUJO
+// --------------------------------
+
 function triangle(img,s1,s2,s3,d1,d2,d3,target){
+
  const den=s1.x*(s2.y-s3.y)+
  s2.x*(s3.y-s1.y)+
  s3.x*(s1.y-s2.y);
@@ -108,21 +595,25 @@ function triangle(img,s1,s2,s3,d1,d2,d3,target){
 }
 
 function paint(target,w,h,show=false){
+
  target.fillStyle="#000";
  target.fillRect(0,0,w,h);
 
  if(dark)return;
 
  meshes.forEach(m=>{
+
   if(!m.visible)return;
 
   const pts=m.points.map(p=>({
-   x:p.x*w,y:p.y*h
+   x:p.x*w,
+   y:p.y*h
   }));
 
   const img=mediaFor(m);
 
   if(m.content==="color"||!img){
+
    const corners=[
     pts[0],
     pts[m.cols-1],
@@ -148,15 +639,18 @@ function paint(target,w,h,show=false){
    img.complete!==false&&
    (img.readyState===undefined||img.readyState>=2)
   ){
+
    const iw=img.videoWidth||img.naturalWidth;
    const ih=img.videoHeight||img.naturalHeight;
 
    if(iw&&ih){
+
     const sw=iw/(m.cols-1);
     const sh=ih/(m.rows-1);
 
     for(let y=0;y<m.rows-1;y++){
      for(let x=0;x<m.cols-1;x++){
+
       const i=y*m.cols+x;
 
       const a={x:x*sw,y:y*sh};
@@ -177,15 +671,20 @@ function paint(target,w,h,show=false){
   }
 
   if(show){
+
    target.save();
+
    target.strokeStyle=m.id===selected?"#a78bfa":"#ffffff88";
    target.lineWidth=3;
 
    for(let y=0;y<m.rows;y++){
+
     target.beginPath();
 
     for(let x=0;x<m.cols;x++){
+
      const p=pts[y*m.cols+x];
+
      x?target.lineTo(p.x,p.y):target.moveTo(p.x,p.y);
     }
 
@@ -193,10 +692,13 @@ function paint(target,w,h,show=false){
    }
 
    for(let x=0;x<m.cols;x++){
+
     target.beginPath();
 
     for(let y=0;y<m.rows;y++){
+
      const p=pts[y*m.cols+x];
+
      y?target.lineTo(p.x,p.y):target.moveTo(p.x,p.y);
     }
 
@@ -204,9 +706,12 @@ function paint(target,w,h,show=false){
    }
 
    if(m.id===selected){
+
     pts.forEach(p=>{
+
      target.beginPath();
      target.arc(p.x,p.y,10,0,Math.PI*2);
+
      target.fillStyle="white";
      target.fill();
     });
@@ -227,27 +732,45 @@ function renderAll(){
  renderProperties();
 }
 
+// --------------------------------
+// LISTA DE SUPERFICIES
+// --------------------------------
+
 function renderList(){
+
  const box=$("meshList");
  box.innerHTML="";
 
  meshes.forEach(m=>{
+
   const div=document.createElement("div");
+
   div.className="mesh "+(m.id===selected?"active":"");
 
   const name=document.createElement("span");
   name.textContent=m.name;
 
   const choose=document.createElement("button");
+
   choose.textContent="Editar";
+
   choose.onclick=()=>{
    selected=m.id;
    renderAll();
   };
 
   const del=document.createElement("button");
+
   del.textContent="×";
+
   del.onclick=()=>{
+
+   const old=media.get(m.id);
+
+   if(old&&old.tagName==="VIDEO"){
+    old.pause();
+   }
+
    meshes=meshes.filter(x=>x.id!==m.id);
    media.delete(m.id);
 
@@ -264,7 +787,12 @@ function renderList(){
  });
 }
 
+// --------------------------------
+// PROPIEDADES
+// --------------------------------
+
 function renderProperties(){
+
  const box=$("properties");
  const m=current();
 
@@ -321,6 +849,7 @@ function renderProperties(){
  };
 
  const type=document.createElement("select");
+
  type.innerHTML=`
   <option value="quad">4 puntos</option>
   <option value="grid">Malla 5×5</option>
@@ -329,6 +858,7 @@ function renderProperties(){
  type.value=m.type;
 
  type.onchange=()=>{
+
   const old=m;
 
   const replacement={
@@ -342,6 +872,7 @@ function renderProperties(){
 
   for(let y=0;y<replacement.rows;y++){
    for(let x=0;x<replacement.cols;x++){
+
     replacement.points.push({
      x:.2+x/(replacement.cols-1)*.6,
      y:.2+y/(replacement.rows-1)*.6
@@ -349,7 +880,9 @@ function renderProperties(){
    }
   }
 
-  meshes=meshes.map(x=>x.id===old.id?replacement:x);
+  meshes=meshes.map(x=>
+   x.id===old.id?replacement:x
+  );
 
   renderAll();
   send();
@@ -363,6 +896,7 @@ function renderProperties(){
 }
 
 function addProperty(box,label,element){
+
  const row=document.createElement("div");
  row.className="prop";
 
@@ -373,6 +907,10 @@ function addProperty(box,label,element){
  box.append(row);
 }
 
+// --------------------------------
+// IMAGEN Y VIDEO
+// --------------------------------
+
 function addImage(){
  $("imageFile").click();
 }
@@ -382,6 +920,7 @@ function addVideo(){
 }
 
 function loadMedia(file,type){
+
  if(!file)return;
 
  const m=current()||addMesh("quad");
@@ -389,6 +928,13 @@ function loadMedia(file,type){
  const reader=new FileReader();
 
  reader.onload=()=>{
+
+  const old=media.get(m.id);
+
+  if(old&&old.tagName==="VIDEO"){
+   old.pause();
+  }
+
   m.content=type;
   m.src=reader.result;
 
@@ -410,14 +956,27 @@ $("videoFile").onchange=e=>{
 };
 
 function changeColor(){
+
  const m=current()||addMesh("quad");
+
+ const old=media.get(m.id);
+
+ if(old&&old.tagName==="VIDEO"){
+  old.pause();
+ }
 
  m.content="color";
  m.src=null;
 
+ media.delete(m.id);
+
  renderAll();
  send();
 }
+
+// --------------------------------
+// CONTROLES
+// --------------------------------
 
 function toggleGuides(){
  guides=!guides;
@@ -431,6 +990,7 @@ function blackout(){
 }
 
 function serialize(){
+
  return {
   blackout:dark,
   meshes:meshes
@@ -438,6 +998,7 @@ function serialize(){
 }
 
 function send(){
+
  if(!Native)return;
 
  Native.update({
@@ -447,7 +1008,12 @@ function send(){
  });
 }
 
+// --------------------------------
+// MOVIMIENTO DE PUNTOS
+// --------------------------------
+
 function position(e){
+
  const r=canvas.getBoundingClientRect();
 
  return {
@@ -457,6 +1023,7 @@ function position(e){
 }
 
 canvas.onpointerdown=e=>{
+
  const m=current();
  if(!m)return;
 
@@ -466,6 +1033,7 @@ canvas.onpointerdown=e=>{
  drag=-1;
 
  m.points.forEach((q,i)=>{
+
   const d=Math.hypot(q.x-p.x,q.y-p.y);
 
   if(d<best){
@@ -480,6 +1048,7 @@ canvas.onpointerdown=e=>{
 };
 
 canvas.onpointermove=e=>{
+
  if(drag<0)return;
 
  const m=current();
@@ -499,7 +1068,9 @@ canvas.onpointermove=e=>{
 canvas.onpointerup=()=>drag=-1;
 canvas.onpointercancel=()=>drag=-1;
 
+// --------------------------------
 // CONEXIÓN DE PANTALLAS
+// --------------------------------
 
 async function connectDisplay(){
 
@@ -574,16 +1145,28 @@ async function connectDisplay(){
  }
 }
 
+// --------------------------------
 // INICIO
+// --------------------------------
 
-window.addEventListener("load",()=>{
+window.addEventListener("load",async()=>{
+
+ try{
+  await openDatabase();
+ }catch(e){
+  console.error("No se pudo iniciar IndexedDB:",e);
+ }
+
  addMesh("quad");
 });
 
 setInterval(()=>{
+
  for(const el of media.values()){
+
   if(el.tagName==="VIDEO"&&el.readyState>=2){
    render();
   }
  }
+
 },40);
