@@ -1,62 +1,76 @@
-​name: Build LumaMap APK
-​on:
-workflow_dispatch:
-push:
-branches:
-- main
-​permissions:
-contents: read
-​jobs:
-build:
-name: Compilar LumaMap
-runs-on: ubuntu-latest
-​steps:
-- name: Descargar repositorio
-uses: actions/checkout@v4
-​- name: Configurar Node.js
-uses: actions/setup-node@v4
-with:
-node-version: 20
-​- name: Configurar Java
-uses: actions/setup-java@v4
-with:
-distribution: temurin
-java-version: 17
-​- name: Comprobar Android SDK
-run: |
-echo "ANDROID_HOME=$ANDROID_HOME"
-echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-ls -la "$ANDROID_HOME"
-find "$ANDROID_HOME/platforms" -maxdepth 1 -type d || true
-find "$ANDROID_HOME/build-tools" -maxdepth 1 -type d || true
-​- name: Instalar dependencias
-run: npm install
-​- name: Verificar archivos
-run: |
-test -f package.json
-test -f capacitor.config.json
-test -f www/index.html
-test -f www/app.js
-test -f www/projection.html
-test -f www/projection.js
-test -f native/MainActivity.java
-test -f native/ExternalDisplayPlugin.java
-​- name: Crear proyecto Android
-run: npx cap add android
-​- name: Copiar código nativo
-run: |
-mkdir -p android/app/src/main/java/com/lumamap/app
-cp native/MainActivity.java android/app/src/main/java/com/lumamap/app/
-cp native/ExternalDisplayPlugin.java android/app/src/main/java/com/lumamap/app/
-​- name: Sincronizar Capacitor
-run: npx cap sync android
-​- name: Compilar APK
-working-directory: android
-run: ./gradlew assembleDebug --stacktrace
-​- name: Publicar APK
-uses: actions/upload-artifact@v4
-with:
-name: LumaMap-APK
-path: android/app/build/outputs/apk/debug/app-debug.apk
-if-no-files-found: error
-retention-days: 7
+name: Build LumaMap APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compilar LumaMap
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Configurar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Comprobar Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls -la "$ANDROID_HOME"
+          find "$ANDROID_HOME/platforms" -maxdepth 1 -type d || true
+          find "$ANDROID_HOME/build-tools" -maxdepth 1 -type d || true
+
+      - name: Instalar dependencias
+        run: npm install
+
+      - name: Verificar archivos
+        run: |
+          test -f package.json
+          test -f capacitor.config.json
+          test -f www/index.html
+          test -f www/app.js
+          test -f www/projection.html
+          test -f www/projection.js
+          test -f native/MainActivity.java
+          test -f native/ExternalDisplayPlugin.java
+
+      - name: Crear proyecto Android
+        run: npx cap add android
+
+      - name: Copiar código nativo
+        run: |
+          mkdir -p android/app/src/main/java/com/lumamap/app
+          cp native/MainActivity.java android/app/src/main/java/com/lumamap/app/
+          cp native/ExternalDisplayPlugin.java android/app/src/main/java/com/lumamap/app/
+
+      - name: Sincronizar Capacitor
+        run: npx cap sync android
+
+      - name: Compilar APK
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LumaMap-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
