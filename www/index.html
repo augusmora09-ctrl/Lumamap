@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -7,12 +8,14 @@
 
 <style>
 *{box-sizing:border-box}
+
 body{
  margin:0;
  background:#0b1020;
  color:white;
  font-family:Arial,sans-serif;
 }
+
 header{
  padding:15px;
  background:#141a2c;
@@ -21,10 +24,18 @@ header{
  align-items:center;
  border-bottom:1px solid #303750;
 }
+
 header strong{font-size:20px}
 .status{font-size:11px;color:#aaa}
-main{padding:14px;max-width:800px;margin:auto}
+
+main{
+ padding:14px;
+ max-width:800px;
+ margin:auto;
+}
+
 h2{font-size:15px}
+
 button{
  background:#252e49;
  color:white;
@@ -33,13 +44,24 @@ button{
  padding:11px;
  font-size:13px;
 }
+
+button:active{opacity:.7}
 .primary{background:#7549d8;border:0}
+
 .toolbar{
  display:grid;
  grid-template-columns:repeat(3,1fr);
  gap:8px;
  margin:12px 0;
 }
+
+.project-toolbar{
+ display:grid;
+ grid-template-columns:repeat(2,1fr);
+ gap:8px;
+ margin:12px 0;
+}
+
 .preview{
  background:#000;
  border:1px solid #394363;
@@ -47,7 +69,13 @@ button{
  overflow:hidden;
  position:relative;
 }
-canvas{width:100%;display:block;touch-action:none}
+
+canvas{
+ width:100%;
+ display:block;
+ touch-action:none;
+}
+
 .panel{
  background:#151c30;
  border:1px solid #303b59;
@@ -55,16 +83,20 @@ canvas{width:100%;display:block;touch-action:none}
  padding:12px;
  margin-top:12px;
 }
+
 .mesh{
  display:flex;
  justify-content:space-between;
  align-items:center;
+ gap:8px;
  padding:10px;
  background:#222b43;
  margin-top:7px;
  border-radius:8px;
 }
+
 .mesh.active{border:1px solid #a58aff}
+
 input,select{
  background:#202941;
  color:white;
@@ -73,6 +105,7 @@ input,select{
  padding:9px;
  max-width:100%;
 }
+
 .prop{
  display:flex;
  justify-content:space-between;
@@ -80,14 +113,19 @@ input,select{
  gap:10px;
  margin:12px 0;
 }
+
 .prop input{max-width:65%}
+
 .actions{
  display:flex;
  gap:8px;
  margin-top:14px;
 }
+
 .actions button{flex:1}
+
 small{color:#aab3ca}
+
 </style>
 </head>
 
@@ -115,8 +153,26 @@ small{color:#aab3ca}
  <button onclick="toggleGuides()">Guías</button>
 </div>
 
+<div class="panel">
+ <h2>Proyectos</h2>
+
+ <div class="project-toolbar">
+  <button class="primary" onclick="saveProject()">Guardar</button>
+  <button onclick="loadProject()">Cargar guardado</button>
+  <button onclick="exportProject()">Exportar proyecto</button>
+  <button onclick="importProject()">Importar proyecto</button>
+  <button onclick="exportMappingPNG()">Exportar plano PNG</button>
+ </div>
+
+ <small>
+ Los proyectos guardados permanecen en este dispositivo.
+ También puedes exportarlos para transferirlos.
+ </small>
+</div>
+
 <input type="file" id="imageFile" accept="image/*" hidden>
 <input type="file" id="videoFile" accept="video/*" hidden>
+<input type="file" id="projectFile" accept=".lumamap,.json,application/json" hidden>
 
 <div class="panel">
  <h2>Superficies</h2>
@@ -130,7 +186,7 @@ small{color:#aab3ca}
 
 <div class="actions">
  <button class="primary" onclick="connectDisplay()">
- Conectar proyector
+  Conectar proyector
  </button>
  <button onclick="blackout()">Negro</button>
 </div>
